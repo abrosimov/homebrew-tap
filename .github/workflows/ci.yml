@@ -40,12 +40,73 @@ jobs:
       contents: read
     uses: abrosimov/.github/.github/workflows/gitleaks.yml@d00fc2911ea866abe9d2073283bfc60f4af4d624 # master
 
+  # Homebrew's own tap checks, after the workflow brew tap-new generates:
+  # style, audit and readability of the whole tap on every run, then
+  # install and test of the formulae and casks a pull request changes.
+  # macOS only: the tap ships macOS tools, and casks install only there.
+  # Bottles are not built or published.
+  test-bot:
+    name: test-bot
+    runs-on: macos-26
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        shell: bash -xeuo pipefail {0}
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Homebrew Bundler RubyGems
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.set-up-homebrew.outputs.gems-path }}
+          key: macos-26-rubygems-${{ steps.set-up-homebrew.outputs.gems-hash }}
+          restore-keys: macos-26-rubygems-
+
+      - run: brew test-bot --only-cleanup-before
+
+      - run: brew test-bot --only-setup
+
+      - run: brew test-bot --only-tap-syntax
+
+      - run: brew test-bot --only-packages-detect
+        id: packages-detect
+        if: github.event_name == 'pull_request'
+
+      - run: |
+          brew test-bot --only-formulae \
+            --testing-formulae="$TESTING_FORMULAE" \
+            --added-formulae="$ADDED_FORMULAE" \
+            --deleted-formulae="$DELETED_FORMULAE"
+        if: steps.packages-detect.outputs.testing_formulae || steps.packages-detect.outputs.deleted_formulae
+        env:
+          TESTING_FORMULAE: ${{ steps.packages-detect.outputs.testing_formulae }}
+          ADDED_FORMULAE: ${{ steps.packages-detect.outputs.added_formulae }}
+          DELETED_FORMULAE: ${{ steps.packages-detect.outputs.deleted_formulae }}
+
+      - run: |
+          brew test-bot --only-casks \
+            --testing-casks="$TESTING_CASKS" \
+            --added-casks="$ADDED_CASKS"
+        if: >-
+          !cancelled() && steps.packages-detect.outcome == 'success' && steps.packages-detect.outputs.testing_casks != ''
+        env:
+          TESTING_CASKS: ${{ steps.packages-detect.outputs.testing_casks }}
+          ADDED_CASKS: ${{ steps.packages-detect.outputs.added_casks }}
+
   # The one check the baseline ruleset requires, in every repository. Every
   # other job belongs in needs; a job skipped on purpose does not fail it.
   required:
     name: required
     if: always()
-    needs: [actionlint, gitleaks]
+    needs: [actionlint, gitleaks, test-bot]
     runs-on: ubuntu-26.04
     steps:
       - name: All jobs passed
