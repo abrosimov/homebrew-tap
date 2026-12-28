@@ -38,7 +38,7 @@ jobs:
     name: gitleaks
     permissions:
       contents: read
-    uses: abrosimov/.github/.github/workflows/gitleaks.yml@40e29893851fa9553ca186d5b61fceb64366f70e # master
+    uses: abrosimov/.github/.github/workflows/gitleaks.yml@89ffb80817288769c57d3e1218e0f8655733c17e # master
 
   # Homebrew's own tap checks, after the workflow brew tap-new generates:
   # style, audit and readability of the whole tap on every run, then
